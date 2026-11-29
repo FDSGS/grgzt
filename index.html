@@ -656,6 +656,11 @@
     check:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>'
   };
 
+  // 给弹框关闭按钮填叉号图标（HTML 里按钮是空的，靠这里统一注入）
+  document.querySelectorAll('.viewer-close').forEach(function(btn){
+    btn.innerHTML = ICON_SVG.x;
+  });
+
   function uid(){
     return Math.random().toString(36).slice(2,8) + Date.now().toString(36).slice(-5);
   }
