@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld('appBridge', {
   action(name) {
     return ipcRenderer.invoke('win:action', name);
   },
+  getVersion() {
+    return ipcRenderer.invoke('app:version');
+  },
   getWindowState() {
     return ipcRenderer.invoke('win:state');
   },

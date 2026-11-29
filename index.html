@@ -844,12 +844,11 @@
   });
 
   function openUpdate(){
-    var pkgVer = (window.__APP_VERSION__ || '').trim() || '';
-    if(!pkgVer && window.appBridge && window.appBridge.getWindowState){
-      window.appBridge.getWindowState().then(function(s){ if(s && s.version) pkgVer = s.version; }, function(){});
+    if(window.appBridge && window.appBridge.getVersion){
+      window.appBridge.getVersion().then(function(v){
+        if(v) updateVer.textContent = '当前版本 ' + v;
+      }, function(){});
     }
-    if(pkgVer) updateVer.textContent = '当前版本 ' + pkgVer;
-    else updateVer.textContent = '当前版本 ' + '1.1.9';  // 兜底：硬编码当前已知版本
 
     updateEl.hidden = false;
     if(updateState === 'idle'){

@@ -605,6 +605,8 @@ ipcMain.handle('win:action', (_e, action) => {
   runAction(action);
 });
 
+ipcMain.handle('app:version', () => app.getVersion());
+
 ipcMain.handle('clipboard:write', (_e, text) => {
   clipboard.writeText(String(text || ''));
   return true;
