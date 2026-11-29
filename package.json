@@ -1,9 +1,13 @@
 {
   "name": "pomo-workbench",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "description": "个人工作台 · 今日三列任务看板",
   "main": "electron/main.js",
   "author": "方城县破默网络科技工作室 <1316737309@qq.com>",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/FDSGS/grgzt.git"
+  },
   "license": "MIT",
   "private": true,
   "scripts": {
@@ -21,6 +25,11 @@
     "productName": "Workbench",
     "copyright": "Copyright © 2026 李德胜 · 方城县破默网络科技工作室",
     "artifactName": "${productName}-${version}-${arch}.${ext}",
+    "publish": {
+      "provider": "github",
+      "owner": "FDSGS",
+      "repo": "grgzt"
+    },
     "directories": {
       "output": "release"
     },
@@ -61,12 +70,20 @@
       "uninstallerIcon": "build/icon.ico",
       "createDesktopShortcut": false,
       "runAfterFinish": true,
-      "unicode": true
+      "unicode": true,
+      "allowElevation": true
     },
     "mac": {
       "target": [
         {
           "target": "dmg",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
           "arch": [
             "x64",
             "arm64"
@@ -84,6 +101,8 @@
   },
   "allowScripts": {
     "electron": true
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
   }
 }
-

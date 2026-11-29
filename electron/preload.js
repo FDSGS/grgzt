@@ -43,5 +43,20 @@ contextBridge.exposeInMainWorld('appBridge', {
   },
   onSettingsChange(callback) {
     ipcRenderer.on('settings:changed', (_event, payload) => callback(payload));
+  },
+  onSystemResume(callback) {
+    ipcRenderer.on('power:resume', () => callback());
+  },
+  checkUpdate() {
+    return ipcRenderer.invoke('update:check');
+  },
+  downloadUpdate() {
+    return ipcRenderer.invoke('update:download');
+  },
+  installUpdate() {
+    return ipcRenderer.invoke('update:install');
+  },
+  onUpdateStatus(callback) {
+    ipcRenderer.on('update:status', (_event, payload) => callback(payload));
   }
 });

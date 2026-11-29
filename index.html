@@ -424,6 +424,19 @@
   .copy-btn svg{width:13px;height:13px;display:block}
   .about-note{margin-top:14px;font-size:11px;line-height:1.6;color:var(--text-faint)}
 
+  .update-status{margin:14px 0 12px;font-size:13px;line-height:1.7;color:var(--text);min-height:44px}
+  .update-bar{margin:4px 0 12px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+  .update-bar-fill{height:100%;width:0;background:var(--accent);border-radius:3px;transition:width .2s ease}
+  .update-actions{display:flex;justify-content:flex-end;gap:8px}
+  .btn-primary{appearance:none;border:none;background:var(--accent);color:#fff;font-size:13px;
+    padding:8px 18px;border-radius:6px;cursor:pointer;font-weight:500;
+    transition:background .15s ease;letter-spacing:.2px}
+  .btn-primary:hover{filter:brightness(1.08)}
+  .btn-primary:disabled{opacity:.55;cursor:not-allowed}
+  .btn-secondary{appearance:none;border:1px solid var(--line);background:transparent;color:var(--text);font-size:13px;
+    padding:7px 16px;border-radius:6px;cursor:pointer;font-weight:500;letter-spacing:.2px}
+  .btn-secondary:hover{border-color:var(--accent);color:var(--accent)}
+
   footer{flex:0 0 auto;margin-top:14px;text-align:center;color:var(--text-faint);font-size:10.5px;font-weight:300;letter-spacing:.6px}
 
   @keyframes themeFade{from{opacity:.45}to{opacity:1}}
@@ -559,6 +572,31 @@
         </div>
       </div>
       <p class="about-note">数据保存在本机，不会上传到任何服务器。</p>
+    </div>
+  </div>
+</div>
+
+<div class="viewer" id="update" hidden>
+  <div class="viewer-box about-box" role="dialog" aria-modal="true" aria-label="检查更新">
+    <div class="viewer-head">
+      <span class="vtitle">检查更新</span>
+      <button class="viewer-close" id="updateClose" title="关闭"></button>
+    </div>
+    <div class="about-body">
+      <div class="about-brand">
+        <img class="about-logo" src="assets/logo.png" alt="">
+        <div>
+          <div class="about-name">个人工作台</div>
+          <div class="about-ver" id="updateVer">当前版本 —</div>
+        </div>
+      </div>
+      <div class="update-status" id="updateStatus">点击下方按钮检查更新</div>
+      <div class="update-bar" id="updateBar" hidden>
+        <div class="update-bar-fill" id="updateBarFill" style="width:0%"></div>
+      </div>
+      <div class="update-actions">
+        <button class="btn-primary" id="updateAction">检查更新</button>
+      </div>
     </div>
   </div>
 </div>
@@ -715,11 +753,13 @@
   var viewerBody = document.getElementById('viewerBody');
   var viewerMeta = document.getElementById('viewerMeta');
   var viewerCol = document.getElementById('viewerCol');
+  var viewerTask = null;
   var COL_LABEL = {todo:'待办 · 任务内容', doing:'进行中 · 任务内容', done:'已完成 · 任务内容'};
   var COL_NAME = {todo:'待办', doing:'进行中', done:'已完成'};
   document.getElementById('viewerClose').innerHTML = ICON_SVG.x;
 
   function openViewer(t, col){
+    viewerTask = t;
     viewerBody.textContent = t.title;
     viewerCol.textContent = COL_LABEL[col] || '任务内容';
     viewerMeta.textContent = timeAgo(t.createdAt) + ' · 共 ' + t.title.length + ' 字';
@@ -780,6 +820,125 @@
 
   if(window.appBridge && window.appBridge.onAbout){
     window.appBridge.onAbout(function(info){ openAbout(info); });
+  }
+
+  /* ---------- 自动更新弹框 ---------- */
+  var updateEl = document.getElementById('update');
+  var updateVer = document.getElementById('updateVer');
+  var updateStatus = document.getElementById('updateStatus');
+  var updateBar = document.getElementById('updateBar');
+  var updateBarFill = document.getElementById('updateBarFill');
+  var updateAction = document.getElementById('updateAction');
+  var updateInfo = null;   // { version, releaseNotes ... }
+  var updateState = 'idle';
+
+  document.getElementById('updateClose').addEventListener('click', closeUpdate);
+  updateEl.addEventListener('click', function(e){ if(e.target === updateEl) closeUpdate(); });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape' && !updateEl.hidden){ e.preventDefault(); closeUpdate(); }
+  });
+
+  function openUpdate(){
+    var pkgVer = (window.__APP_VERSION__ || '').trim() || '';
+    if(!pkgVer && window.appBridge && window.appBridge.getWindowState){
+      window.appBridge.getWindowState().then(function(s){ if(s && s.version) pkgVer = s.version; }, function(){});
+    }
+    if(pkgVer) updateVer.textContent = '当前版本 ' + pkgVer;
+    else updateVer.textContent = '当前版本 ' + '1.1.9';  // 兜底：硬编码当前已知版本
+
+    updateEl.hidden = false;
+    if(updateState === 'idle'){
+      // 打开弹框就自动查一次
+      setUpdateUI('checking', '正在检查更新…');
+      doCheck();
+    }
+  }
+  function closeUpdate(){ updateEl.hidden = true; }
+
+  function setUpdateUI(state, msg){
+    updateState = state;
+    updateStatus.textContent = msg || '';
+    updateBar.hidden = state !== 'downloading';
+    if(state !== 'downloading') updateBarFill.style.width = '0%';
+
+    updateAction.disabled = false;
+    if(state === 'checking'){
+      updateAction.textContent = '检查中…';
+      updateAction.disabled = true;
+    } else if(state === 'available'){
+      updateAction.textContent = '立即下载';
+    } else if(state === 'downloading'){
+      updateAction.textContent = '下载中…';
+      updateAction.disabled = true;
+    } else if(state === 'downloaded'){
+      updateAction.textContent = '重启并安装';
+    } else if(state === 'not-available'){
+      updateAction.textContent = '已是最新版本';
+      updateAction.disabled = true;
+    } else if(state === 'error'){
+      updateAction.textContent = '重试';
+    } else {
+      updateAction.textContent = '检查更新';
+    }
+  }
+
+  function doCheck(){
+    if(!window.appBridge || !window.appBridge.checkUpdate){
+      setUpdateUI('error', '开发模式下自动更新不可用（打包后有效）');
+      return;
+    }
+    window.appBridge.checkUpdate().then(function(r){
+      if(r && !r.ok && r.reason === 'dev-mode'){
+        setUpdateUI('error', '开发模式下自动更新不可用（打包后有效）');
+      }
+    }, function(){});
+  }
+  function doDownload(){
+    if(!window.appBridge || !window.appBridge.downloadUpdate) return;
+    window.appBridge.downloadUpdate().then(function(r){
+      if(r && !r.ok){ setUpdateUI('error', r.reason || '下载失败'); }
+    }, function(err){ setUpdateUI('error', String(err && err.message || err)); });
+  }
+  function doInstall(){
+    if(!window.appBridge || !window.appBridge.installUpdate) return;
+    window.appBridge.installUpdate();
+  }
+
+  updateAction.addEventListener('click', function(){
+    if(updateState === 'idle' || updateState === 'checking'){ doCheck(); }
+    else if(updateState === 'available'){ doDownload(); }
+    else if(updateState === 'downloaded'){ doInstall(); }
+    else if(updateState === 'not-available'){ doCheck(); }
+    else if(updateState === 'error'){ doCheck(); }
+  });
+
+  if(window.appBridge && window.appBridge.onUpdateStatus){
+    window.appBridge.onUpdateStatus(function(payload){
+      if(!payload) return;
+      if(payload.type === 'checking'){
+        setUpdateUI('checking', '正在检查更新…');
+      } else if(payload.type === 'available'){
+        updateInfo = payload.info;
+        var note = payload.info && payload.info.version
+          ? ('发现新版本 v' + payload.info.version + '，点击下方按钮下载更新。')
+          : '发现新版本，点击下方按钮下载更新。';
+        setUpdateUI('available', note);
+      } else if(payload.type === 'not-available'){
+        setUpdateUI('not-available', '已是最新版本，无需更新。');
+      } else if(payload.type === 'progress'){
+        var p = payload.progress && payload.progress.percent != null ? payload.progress.percent : 0;
+        updateBarFill.style.width = Math.min(100, Math.max(0, p)).toFixed(1) + '%';
+        updateStatus.textContent = '正在下载更新… ' + p.toFixed(1) + '%';
+        updateState = 'downloading';
+        updateAction.textContent = '下载中…';
+        updateAction.disabled = true;
+      } else if(payload.type === 'downloaded'){
+        setUpdateUI('downloaded', '更新已下载完成，点击下方按钮重启并安装。');
+      } else if(payload.type === 'error'){
+        var msg = (payload.message || '未知错误') + '。';
+        setUpdateUI('error', '更新检查/下载失败：' + msg);
+      }
+    });
   }
 
   function render(){
@@ -1144,6 +1303,7 @@
       { label:'开机自动运行', act:'autoLaunch', checked:true }
     ]},
     { id:'help', items:[
+      { label:'检查更新', act:'checkUpdate' },
       { label:'关于个人工作台', act:'about' }
     ]}
   ];
@@ -1177,6 +1337,7 @@
         closeMenu();
         if(it.act === 'newTask'){ showInput('todo'); return; }
         if(it.act === 'autoLaunch'){ toggleAutoLaunch(); return; }
+        if(it.act === 'checkUpdate'){ openUpdate(); return; }
         if(window.appBridge && window.appBridge.action) window.appBridge.action(it.act);
       });
       panel.appendChild(btn);
@@ -1297,6 +1458,44 @@
   var storedTheme = null;
   try{ storedTheme = localStorage.getItem(THEME_KEY); }catch(e){}
   applyTheme(storedTheme || window.__initialTheme || 'mist');
+
+  /* ---------- 任务时长实时刷新 ---------- */
+  // 时长永远用「当前时间 - createdAt」现算，不缓存；定时器 + 焦点/可见/唤醒事件多重触发
+  var TIME_REFRESH_MS = 30000;
+
+  function findTaskById(id){
+    for(var i = 0; i < COLS.length; i++){
+      var list = state[COLS[i]];
+      for(var j = 0; j < list.length; j++){
+        if(list[j].id === id) return list[j];
+      }
+    }
+    return null;
+  }
+
+  // 只改文字节点，不重建卡片，避免打断拖拽与输入焦点
+  function refreshTaskTimes(){
+    var cards = document.querySelectorAll('.task');
+    for(var i = 0; i < cards.length; i++){
+      var meta = cards[i].querySelector('.meta');
+      if(!meta) continue;
+      var t = findTaskById(cards[i].dataset.id);
+      if(t) meta.textContent = timeAgo(t.createdAt);
+    }
+    if(viewerTask && !viewer.hidden){
+      viewerMeta.textContent = timeAgo(viewerTask.createdAt) + ' · 共 ' + viewerTask.title.length + ' 字';
+    }
+  }
+
+  setInterval(refreshTaskTimes, TIME_REFRESH_MS);
+  window.addEventListener('focus', refreshTaskTimes);
+  window.addEventListener('pageshow', refreshTaskTimes);
+  document.addEventListener('visibilitychange', function(){
+    if(!document.hidden) refreshTaskTimes();
+  });
+  if(window.appBridge && window.appBridge.onSystemResume){
+    window.appBridge.onSystemResume(refreshTaskTimes);
+  }
 
   render();
   startStore();

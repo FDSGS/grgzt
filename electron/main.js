@@ -1,6 +1,7 @@
-const { app, BrowserWindow, Menu, ipcMain, clipboard, shell, screen, session } = require('electron');
+const { app, BrowserWindow, Menu, ipcMain, clipboard, shell, screen, session, powerMonitor } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
+const { autoUpdater } = require('electron-updater');
 
 const isMac = process.platform === 'darwin';
 const logoPath = path.join(__dirname, '..', 'assets', 'logo.png');
@@ -641,7 +642,45 @@ ipcMain.handle('settings:set', (_event, patch) => {
   return next;
 });
 
+/* ---------- 自动更新 ---------- */
+function setupAutoUpdater() {
+  autoUpdater.autoDownload = false;
+  autoUpdater.autoInstallOnAppQuit = false;
+  autoUpdater.fullChangelog = true;
+  // GitHub Releases 在中国大陆偶发超时，稍放宽
+  autoUpdater.requestHeaders = { 'Cache-Control': 'no-cache' };
+
+  autoUpdater.on('checking-for-update', () => broadcastUpdate({ type: 'checking' }));
+  autoUpdater.on('update-available', (info) => broadcastUpdate({ type: 'available', info }));
+  autoUpdater.on('update-not-available', (info) => broadcastUpdate({ type: 'not-available', info }));
+  autoUpdater.on('download-progress', (progress) => broadcastUpdate({ type: 'progress', progress }));
+  autoUpdater.on('update-downloaded', (info) => broadcastUpdate({ type: 'downloaded', info }));
+  autoUpdater.on('error', (error) => broadcastUpdate({ type: 'error', message: error && (error.message || String(error)) }));
+}
+
+function broadcastUpdate(payload) {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.isDestroyed()) win.webContents.send('update:status', payload);
+  }
+}
+
+ipcMain.handle('update:check', () => {
+  if (!app.isPackaged) return { ok: false, reason: 'dev-mode' };
+  try { autoUpdater.checkForUpdates(); return { ok: true }; } catch (e) { return { ok: false, reason: String(e.message || e) }; }
+});
+ipcMain.handle('update:download', async () => {
+  if (!app.isPackaged) return { ok: false };
+  try { await autoUpdater.downloadUpdate(); return { ok: true }; } catch (e) { return { ok: false, reason: String(e.message || e) }; }
+});
+ipcMain.handle('update:install', () => {
+  if (!app.isPackaged) return { ok: false };
+  autoUpdater.quitAndInstall(false, true);
+  return { ok: true };
+});
+
 app.whenReady().then(() => {
+  setupAutoUpdater();
+
   if (isMac) buildMacMenu();
   else Menu.setApplicationMenu(null);
 
@@ -670,6 +709,15 @@ app.whenReady().then(() => {
       setTimeout(() => createWidget(), 300);
     }
   }
+
+  // 系统睡眠唤醒/解锁后通知渲染层，让「已进行时长」立即按当前时间重算
+  const notifyResume = () => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      if (!win.isDestroyed()) win.webContents.send('power:resume');
+    }
+  };
+  powerMonitor.on('resume', notifyResume);
+  powerMonitor.on('unlock-screen', notifyResume);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
